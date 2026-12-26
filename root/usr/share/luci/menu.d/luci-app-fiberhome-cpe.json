@@ -1,0 +1,3 @@
+{
+ "admin/services/fiberhome":{"title":"烽火 CPE 管理","order":58,"action":{"type":"view","path":"fiberhome_v311"},"depends":{"acl":["luci-app-fiberhome-cpe"]}}
+}

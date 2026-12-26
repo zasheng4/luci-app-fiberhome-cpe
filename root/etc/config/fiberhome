@@ -1,0 +1,5 @@
+config device 'main'
+	option enabled '0'
+	option user 'admin'
+	option mac ''
+	option rules '[]'

@@ -1,0 +1,79 @@
+'use strict';
+import * as fs from 'fs';
+import {cursor} from 'uci';
+import {config,plan,target,validate,key,checkIP,checkMac,stored,read,save,dir,audit,labels} from 'fhpolicy';
+function running(){
+	let pid=read('pid');
+	return type(pid)=='int'&&index(fs.readfile('/proc/'+pid+'/cmdline')||'','/usr/libexec/fh-loop')>=0;
+}
+function queue(c,action,t){
+	fs.unlink(dir+'stop');save('request',{action,t,version:c.version,ts:time()});
+	return {ok:true};
+}
+function apply(c,d){
+	let u=cursor(),changes={},msg='';
+	if(d.kind=='device'){
+		if(!checkIP(d.ip)||type(d.user)!='string'||!match(d.user,/^[a-zA-Z0-9_.@-]{1,64}$/)||type(d.secret)!='string'||length(d.secret)>128)die('请检查地址、账号和密码');
+		if(!d.secret&&(!c.secret||d.ip!=c.ip||d.user!=c.user))die('请填写密码');
+		system('ping -I eth0 -c 1 -W 1 '+d.ip+' >/dev/null 2>&1');
+		let mac='';
+		for(let line in split(fs.readfile('/proc/net/arp')||'','\n')){
+			let a=match(line,/^([0-9.]+)\s+\S+\s+0x2\s+([a-f0-9:]+)\s+\S+\s+eth0/);
+			if(a&&a[1]==d.ip)mac=a[2];
+		}
+		if(!checkMac(mac)||mac=='00:00:00:00:00:00')die('eth0 未发现设备');
+		if(c.mac&&mac!=c.mac&&c.secret)die('设备身份已变化，拒绝发送已存密码');
+		changes={ip:d.ip,user:d.user,mac,secret:d.secret||c.secret};msg='保存连接信息';
+	}else if(d.kind=='modes'){
+		let modes=d.modes;validate({...c,modes});
+		let allowed={},edited=[];
+		for(let m,v in c.modes)for(let x in v)allowed[key(x)]=true;
+		for(let x in stored('report')?.rows||[])if(!x.error)allowed[key(x)]=true;
+		for(let x in read('state')?.lock?.cells||[])allowed[key(x)]=true;
+		for(let m,v in modes)for(let x in v)if(!allowed[key(x)])die('只能添加测试通过或当前锁定的小区');
+		for(let m in keys(labels))if(join(',',map(modes[m]||[],key))!=join(',',map(c.modes[m]||[],key)))push(edited,labels[m]+' '+(join('、',map(modes[m]||[],x=>''+x.pci))||'已清空'));
+		changes.groups=sprintf('%J',modes);msg='已保存 '+join(' / ',edited);
+	}else if(d.kind=='schedule'){
+		validate({...c,rules:d.rules,enabled:d.enabled});
+		changes={timed:d.enabled?'1':'0',slots:sprintf('%J',d.rules)};msg=d.enabled?'已启用时间表':'已暂停调度，保持当前锁定';
+	}else die('不支持的操作');
+	changes.revision=sprintf('%d',int(c.version)+1);
+	for(let k,v in changes)if(!u.set('fiberhome','main',k,v))die('保存失败');
+	if(!u.commit('fiberhome'))die('保存失败');
+	fs.chmod('/etc/config/fiberhome',0600);
+	if(d.kind=='device')for(let f in ['cookies','blocked','state'])fs.unlink(dir+f);
+	if(d.kind=='schedule')for(let f in ['hold','slot'])fs.unlink(dir+f);
+	audit(d.kind=='device'?'设备连接':'手动操作',msg);
+	if(d.kind!='modes'&&config().secret)queue(config(),d.kind,{});
+	return {ok:true};
+}
+function request(req,action){
+	try{
+		if(action=='stop'){fs.unlink(dir+'request');if(read('busy'))save('stop',true);return {ok:true};}
+		if(read('busy')||read('request'))die('设备忙，请稍后重试');
+		let c=config(),t=json(req.args.data);
+		if(t.version!==c.version)die('请刷新配置');
+		if(action=='power'){
+			if(type(t.on)!='bool')die('开关参数错误');
+			let rc=system(t.on?'/usr/libexec/fh-power on':'/usr/libexec/fh-power off');
+			if(rc!=0)die('未完成切换，请等待当前操作结束后刷新重试');
+			audit('插件服务',t.on?'已启动，恢复设备核对':'已关闭，保留设备锁定');
+			return {ok:true};
+		}
+		if(!c.power||!running())die('请先启动插件');
+		if(action=='apply')return apply(c,t);
+		if(!c.secret)die('请先保存设备密码');
+		if(index(['switch','resume','survey','refresh','retry'],action)<0)die('操作无效');
+		if(action=='switch')target(c,t.mode);
+		return queue(c,action,t);
+	}catch(e){return {error:e.message};}
+}
+return {fiberhome:{
+	status:{call:function(){
+		let c=config(),hasSecret=!!c.secret;delete c.secret;
+		return {release:'3.1.1-r1',running:running(),config:c,hasSecret,now:time(),clock:localtime(),plan:plan(c.rules,localtime()),state:read('state'),active:read('active'),
+			hold:read('hold'),job:read('job'),pending:!!read('request')||!!read('busy'),paused:!!read('paused'),logs:read('logs')||[],report:stored('report')};
+	}},
+	apply:{args:{data:''},call:function(req){return request(req,'apply');}},
+	trigger:{args:{action:'',data:''},call:function(req){return request(req,req.args.action);}}
+}};

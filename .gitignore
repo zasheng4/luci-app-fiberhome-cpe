@@ -1,0 +1,9 @@
+/dist/
+/stage.sh
+/test.sh
+*.apk
+*.log
+*.key
+*.pem
+.env*
+__pycache__/

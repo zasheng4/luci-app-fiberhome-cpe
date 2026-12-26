@@ -1,0 +1,10 @@
+import {validate,plan,rank,target,key,deadline} from 'fhpolicy';
+let x={mode:'nr',freq:633984,pci:185},y={...x,pci:411};
+let r={on:true,start:'19:00',end:'00:00',days:'1234567',mode:'game'},c={enabled:true,modes:{game:[x,y],download:[y]},rules:[r,{...r,start:'00:00',end:'19:00',mode:'download'}]};
+validate(c);
+for(let wday=0;wday<7;wday++)for(let hour in [0,18,19,23])for(let min in [0,59])assert(plan(c.rules,{hour,min,wday}).active==(hour>=19?0:1));
+assert(key(target(c,'game'))=='list:nr-633984-185,nr-633984-411');
+let caught=false;try{validate({...c,rules:[r,r]});}catch(e){caught=true;}assert(caught);
+let a=rank([{ms:10,loss:0,jitter:1,low:9,high:15,download:10,upload:3},{ms:80,loss:1,jitter:3,low:77,high:90,download:30,upload:1},{error:'error',download:800}]);
+assert(a.game===0&&a.download===1&&a.upload===0);
+assert(deadline(c,'next',time())>time());print('policy OK\n');

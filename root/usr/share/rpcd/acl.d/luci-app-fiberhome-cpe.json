@@ -1,0 +1,1 @@
+{"luci-app-fiberhome-cpe":{"description":"烽火小区调度","read":{"ubus":{"fiberhome":["status"]}},"write":{"ubus":{"fiberhome":["apply","trigger"]}}}}

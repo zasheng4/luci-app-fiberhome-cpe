@@ -1,0 +1,4 @@
+#!/bin/sh
+/etc/init.d/fiberhome stop
+/etc/init.d/fiberhome disable
+rm -rf /var/run/fhcell

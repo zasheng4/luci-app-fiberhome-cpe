@@ -1,0 +1,3 @@
+#!/bin/sh
+rm -f /tmp/luci-indexcache.*
+/etc/init.d/rpcd reload

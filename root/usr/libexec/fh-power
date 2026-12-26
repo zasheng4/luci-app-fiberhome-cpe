@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+umask 077
+service=/etc/init.d/fiberhome
+mkdir -p /var/run/fhcell
+cd /var/run/fhcell
+case "$1" in
+off)
+	exec 8>cycle.lock
+	flock -n 8 || exit 2
+	[ ! -e request ] || exit 2
+	uci set fiberhome.main.power=0
+	uci commit fiberhome
+	$service disable
+	if $service running; then $service stop; fi
+	rm -f pid busy state job stop slot
+	;;
+on)
+	uci set fiberhome.main.power=1
+	uci commit fiberhome
+	$service enable
+	if ! $service running; then $service start; fi
+	;;
+*) exit 1 ;;
+esac
+chmod 600 /etc/config/fiberhome
